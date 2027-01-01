@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  test:
     runs-on: macos-15
     timeout-minutes: 40
     defaults:
@@ -28,6 +28,19 @@ jobs:
           xcrun simctl launch "$SIM" com.hema1135.dualcamera
           sleep 15
           xcrun simctl io "$SIM" screenshot build/screen.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: DualCamera/build/screen.png
+
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: DualCamera
+    steps:
+      - uses: actions/checkout@v4
       - name: Build for iPhone
         run: |
           xcodebuild build -project DualCamera.xcodeproj -scheme DualCamera -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
@@ -39,7 +52,3 @@ jobs:
           name: DualCamera-ipa
           path: DualCamera/build/DualCamera.ipa
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshot
-          path: DualCamera/build/screen.png
