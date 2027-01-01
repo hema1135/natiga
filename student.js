@@ -361,6 +361,24 @@ function weakBox(sid){const W=weak(sid);return W.length?`<section><h2>أسئلة
 function weakWire(sid){const b=$('wkc');if(b)b.onclick=()=>tap(b,`مراجعة ${st(sid)?.name}\nالأسئلة التي تحتاج إلى مراجعة:\n\n`+weak(sid).filter(q=>q.y!=='pin').map((q,i)=>`${i+1}. ${q.q}\nالإجابة: ${plainA(q)}`).join('\n\n')+(weak(sid).some(q=>q.y==='pin')?'\n\nمراجعة أسئلة الخريطة: '+weak(sid).filter(q=>q.y==='pin').map(q=>q.a).join('، '):'')+'\n\nأ/ إبراهيم مدح النبي')}
 // ───── دخول الطالب بالكاميرا: ملصق QR فيه كوده السري فيدخل مباشرة. رقم الكارت القديم معروف ويمكن تخمينه، فلا يفتح نتيجة أحد وحده
 const cardIn=t=>{const m=String(t||'').match(/#([A-Za-z0-9-]{10,12})$/),c=norm(m?m[1]:/^[A-Za-z0-9]{5}-?[A-Za-z0-9]{5}$/.test(t)?t:'');return c.length===10?c:''};
+// مسح مباشر: الكاميرا تقرأ الملصق وحدها بلا التقاط صورة، والصورة لا تغادر الهاتف
+const needQR=()=>window.jsQR?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='jsqr.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+async function liveScan(enter,auto){const box=$('scbox'),v=$('scv'),msg=t=>{$('scm').textContent=t};if(!box||stCam)return;
+ const no=t=>{stStop();if(auto)return;$('alt').hidden=false;say(t)};if(!navigator.mediaDevices?.getUserMedia)return no('المسح المباشر غير متاح في هذا المتصفح. افتح الرابط من Chrome أو Safari، أو التقط صورة للملصق.');
+ $('stsc').hidden=true;box.hidden=false;msg('جارٍ فتح الكاميرا');const ready=needQR().catch(()=>0);let m;
+ try{m=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}})}catch(e){return no(e.name==='NotAllowedError'?'الكاميرا غير مسموحة. اسمح بها من إعدادات المتصفح، أو التقط صورة للملصق، أو اكتب كودك.':'تعذر فتح الكاميرا. التقط صورة للملصق أو اكتب كودك.')}
+ if(!$('scv')||box.hidden){m.getTracks().forEach(t=>t.stop());return}
+ stCam=m;v.srcObject=m;await v.play().catch(()=>{});await ready;if(!window.jsQR)return no('تعذر تحميل القارئ. تأكد من الإنترنت ثم حاول.');
+ msg('ضع الملصق الذي عليه اسمك داخل الإطار');let D=null;try{if(window.BarcodeDetector&&(await BarcodeDetector.getSupportedFormats()).includes('qr_code'))D=new BarcodeDetector({formats:['qr_code']})}catch{}
+ const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});let i=0;
+ while(stCam===m&&$('scv')){let t='';if(v.videoWidth){if(D)try{t=(await D.detect(v))[0]?.rawValue||''}catch{D=null}
+   // المربع الأوسط أدق للملصق الصغير، والكادر كله أحيانًا للملصق البعيد عن الوسط
+   if(!t){const W=v.videoWidth,H=v.videoHeight,all=i++%3===2,s=Math.min(W,H)*(i%2?.8:1),w=all?W:s,h=all?H:s,z=Math.min(1,(all?900:640)/Math.max(w,h));c.width=w*z;c.height=h*z;x.drawImage(v,(W-w)/2,(H-h)/2,w,h,0,0,c.width,c.height);t=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'dontInvert'})?.data||''}}
+  if(stCam!==m)break;
+  if(t){const k=cardIn(t);if(k){navigator.vibrate?.(70);stStop();$('code').value=k;return enter(k)}msg('هذا ليس ملصقك. امسح الملصق الذي عليه اسمك')}
+  await new Promise(r=>setTimeout(r,40))}
+ m.getTracks().forEach(t=>t.stop())}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stCam)stStop()});
 let stCam=null;const stStop=()=>{stCam?.getTracks().forEach(t=>t.stop());stCam=null;if($('scbox'))$('scbox').hidden=true;if($('stsc'))$('stsc').hidden=false};
 async function stScan(enter){const box=$('scbox'),v=$('scv'),msg=t=>{$('scm').textContent=t};if(!box||stCam)return;
  const no=t=>{stStop();say(t)};if(!navigator.mediaDevices?.getUserMedia)return say('الكاميرا غير متاحة هنا. اكتب الكود.');
@@ -569,7 +587,7 @@ function studentApp(){
  frame('نتائج الطالب');const show=(p,key,fresh)=>crypto.subtle.decrypt({name:'AES-GCM',iv:un64(p.split('.')[0])},key,un64(p.split('.')[1])).then(z=>{const d=JSON.parse(DEC.decode(z));$('login').hidden=true;
   $('mine').innerHTML=`${studentPage(d)}<p class="sm">${fresh?'النتائج محدّثة الآن.':'هذه آخر نتائج وصلت إلى هاتفك.'}</p><button id="out">خروج</button>`;
   arm($('out'),()=>{for(const k of ['code','payload','at']){kv(k,null);delete APP[k]}boot()})});
- $('main').innerHTML='<section id="login"><h2>اعرف نتيجتك</h2><button class="go big1" id="stsc">صوّر ملصقك وادخل</button><div id="scbox" class="scb" hidden><video id="scv" playsinline muted></video><p id="scm" role="status"></p><button id="scx">إغلاق الكاميرا</button></div><p class="sm">أو اكتب كودك:</p><label class="f">الكود<input id="code" autocomplete="off" autocapitalize="characters" dir="ltr" placeholder="XXXXX-XXXXX"></label><button class="go" id="enter">عرض نتائجي</button><input id="shot" type="file" accept="image/*" hidden></section><section id="mine"></section>';
+ $('main').innerHTML='<section id="login"><h2>اعرف نتيجتك</h2><button class="go big1 scan" id="stsc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg>امسح ملصقك</button><div id="scbox" class="scb live" hidden><div class="cam"><video id="scv" playsinline muted></video><i></i></div><p id="scm" role="status"></p><button id="scx">إغلاق الكاميرا</button></div><button id="alt" hidden>التقط صورة للملصق</button><p class="or"><span>أو</span></p><label class="f">اكتب كودك<input id="code" autocomplete="off" autocapitalize="characters" dir="ltr" placeholder="XXXXX-XXXXX"></label><button class="go" id="enter">عرض نتيجتي</button><input id="shot" type="file" accept="image/*" capture="environment" hidden></section><section id="mine"></section>';
  async function enter(v){const c=norm(String(v||''));if(c.length!==10)return say('الكود 10 حروف وأرقام. راجعه مع أستاذك.');$('enter').disabled=true;
   try{const{id,key}=await derive(c),K=await aes(key,['decrypt']);if(APP.code===c&&APP.payload)await show(APP.payload,K,false);
    const r=await new Promise(ok=>{studentWait=x=>{if(x.id===id)ok(x)};Native.result(id)});
@@ -577,7 +595,7 @@ function studentApp(){
    if(!r.p){if(r.p===null&&APP.code===c){for(const k of ['code','payload','at']){kv(k,null);delete APP[k]}$('mine').innerHTML='';$('login').hidden=false}return say('الكود غير صحيح أو أوقفه الأستاذ.')}
    await show(r.p,K,true);APP.code=c;APP.payload=r.p;APP.at=Date.now();for(const k of ['code','payload','at'])kv(k,APP[k]);say('')}
   catch(e){say('تعذر فتح النتائج. حاول مرة أخرى.')}finally{if($('enter'))$('enter').disabled=false}}
- $('stsc').onclick=()=>$('shot').click();$('scx').onclick=stStop;$('enter').onclick=()=>enter($('code').value);$('code').onkeydown=e=>{if(e.key==='Enter')enter($('code').value)};$('shot').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)readShot(f,enter)};const qc=window.QCODE||APP.code;window.QCODE='';if(qc){$('code').value=qc;enter(qc)}}
+ $('stsc').onclick=()=>liveScan(enter);$('alt').onclick=()=>$('shot').click();if(!window.QCODE&&!APP.code)navigator.permissions?.query({name:'camera'}).then(p=>{if(p.state==='granted'&&$('login')&&!$('login').hidden)liveScan(enter,true)}).catch(()=>{});$('scx').onclick=stStop;$('enter').onclick=()=>enter($('code').value);$('code').onkeydown=e=>{if(e.key==='Enter')enter($('code').value)};$('shot').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)readShot(f,enter)};const qc=window.QCODE||APP.code;window.QCODE='';if(qc){$('code').value=qc;enter(qc)}}
 
 async function wrapKey(code){const k=await crypto.subtle.importKey('raw',ENC.encode(norm(code)),'PBKDF2',false,['deriveBits']);return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:ENC.encode('tasmee-activate'),iterations:300000},k,256))}
 function activate(){frame('تفعيل نسخة الأستاذ');$('main').innerHTML='<section><h2>كود التفعيل</h2><p>يُكتب مرة واحدة على هذا الهاتف. لا تعطه للطلاب.</p><label class="f">الكود<input id="ac" autocomplete="off" autocapitalize="characters" dir="ltr" placeholder="XXXXX-XXXXX"></label><button class="go" id="ag">تفعيل</button><button id="bk">رجوع</button></section>';
