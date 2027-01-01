@@ -34,8 +34,8 @@ final class FrameCompositor {
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &output)
         guard let output else { return nil }
 
-        let backImage = CIImage(cvPixelBuffer: back)
-        let frontImage = front.map { CIImage(cvPixelBuffer: $0) }
+        let backImage = turned(CIImage(cvPixelBuffer: back), layout.backTurns)
+        let frontImage = front.map { turned(CIImage(cvPixelBuffer: $0), layout.frontTurns) }
         let main = layout.backIsMain ? backImage : frontImage
         let inset = layout.backIsMain ? frontImage : backImage
 
@@ -73,6 +73,11 @@ final class FrameCompositor {
     /// Core Image's origin is bottom-left; layouts use top-left.
     private func flipped(_ r: CGRect) -> CGRect {
         CGRect(x: r.minX, y: size.height - r.maxY, width: r.width, height: r.height)
+    }
+
+    private func turned(_ image: CIImage, _ turns: Int) -> CIImage {
+        let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
+        return image.oriented(orientations[turns % 4])
     }
 
     private func fill(_ image: CIImage, _ rect: CGRect) -> CIImage {

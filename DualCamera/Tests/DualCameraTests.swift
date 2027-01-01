@@ -101,4 +101,46 @@ final class DualCameraTests: XCTestCase {
         }
         XCTAssertTrue(failed)
     }
+
+    /// Red on top, blue below.
+    private func topRed() -> CVPixelBuffer {
+        let buffer = solid(.blue)
+        let image = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 960, width: 1080, height: 960))
+            .composited(over: CIImage(color: .blue).cropped(to: CGRect(origin: .zero, size: size)))
+        CIContext().render(image, to: buffer)
+        return buffer
+    }
+
+    func testOneTurnMovesTheTopToTheRight() throws {
+        var layout = SceneLayout(mode: .split)
+        let compositor = FrameCompositor()
+        var out = try XCTUnwrap(compositor.compose(back: topRed(), front: nil, layout: layout))
+        XCTAssertEqual(channel(out, 100, 50), "red")
+        XCTAssertEqual(channel(out, 1000, 900), "blue")
+        layout.backTurns = 1
+        out = try XCTUnwrap(compositor.compose(back: topRed(), front: nil, layout: layout))
+        XCTAssertEqual(channel(out, 1000, 480), "red")
+        XCTAssertEqual(channel(out, 80, 480), "blue")
+    }
+
+    func testSeparateVideoPlaysBackWithTheSameTurn() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
+        let recorder = try MovieRecorder(url: url, size: size, turns: 1, audioSettings: nil)
+        let frame = topRed()
+        for i in 0..<10 {
+            recorder.appendVideo(frame, at: CMTime(value: CMTimeValue(i), timescale: 30))
+            try await Task.sleep(nanoseconds: 33_000_000)
+        }
+        let saved: URL = try await withCheckedThrowingContinuation { c in recorder.finish { c.resume(with: $0) } }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: saved))
+        generator.appliesPreferredTrackTransform = true
+        let image = try await generator.image(at: .zero).image
+        XCTAssertEqual(CGSize(width: image.width, height: image.height), CGSize(width: 1920, height: 1080))
+        var out: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_32BGRA, nil, &out)
+        let shown = try XCTUnwrap(out)
+        CIContext().render(CIImage(cgImage: image), to: shown)
+        XCTAssertEqual(channel(shown, 1700, 540), "red")
+        XCTAssertEqual(channel(shown, 200, 540), "blue")
+    }
 }

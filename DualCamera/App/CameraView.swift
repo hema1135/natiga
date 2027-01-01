@@ -6,6 +6,8 @@ struct CameraView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Distance from the finger to the small picture's centre while dragging it.
     @State private var grab: CGSize?
+    @State private var zoomAtPinchStart: CGFloat?
+    @State private var showsAngles = UserDefaults.standard.bool(forKey: "showAngles")
 
     var body: some View {
         ZStack {
@@ -44,7 +46,13 @@ struct CameraView: View {
         VStack(spacing: 12) {
             preview
                 .overlay(alignment: .top) { status.padding(.top, 14) }
-                .overlay(alignment: .bottom) { banner.padding(14) }
+                .overlay(alignment: .bottom) {
+                    VStack(spacing: 10) {
+                        banner
+                        if showsAngles { angles }
+                    }
+                    .padding(12)
+                }
             controls
         }
         .padding(.bottom, 12)
@@ -55,6 +63,7 @@ struct CameraView: View {
             PreviewSurface(layer: engine.previewLayer)
                 .contentShape(Rectangle())
                 .gesture(moveInset(in: geometry.size))
+                .simultaneousGesture(pinchMainCamera)
                 .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                     if engine.layout.mode == .pictureInPicture,
                        engine.layout.insetRect(in: geometry.size).contains(tap.location) {
@@ -66,6 +75,51 @@ struct CameraView: View {
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityLabel("معاينة الكاميرتين")
+    }
+
+    private var pinchMainCamera: some Gesture {
+        MagnificationGesture()
+            .onChanged { scale in
+                let back = engine.layout.backIsMain
+                let start = zoomAtPinchStart ?? (back ? engine.backZoom : engine.frontZoom)
+                zoomAtPinchStart = start
+                engine.setZoom(start * scale, for: back ? .back : .front)
+            }
+            .onEnded { _ in zoomAtPinchStart = nil }
+    }
+
+    private var angles: some View {
+        VStack(spacing: 14) {
+            cameraRow("الخلفية", zoom: engine.backZoom, position: .back, turns: $engine.layout.backTurns)
+            if engine.hasUltraWide {
+                Picker("عدسة الخلفية", selection: Binding(get: { engine.usesUltraWide }, set: { engine.setUltraWide($0) })) {
+                    Text("عدسة عادية").tag(false)
+                    Text("عدسة واسعة").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .disabled(engine.recordingSince != nil || engine.isSwitchingLens)
+            }
+            Divider()
+            cameraRow("الأمامية", zoom: engine.frontZoom, position: .front, turns: $engine.layout.frontTurns)
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    private func cameraRow(_ name: String, zoom: CGFloat, position: AVCaptureDevice.Position, turns: Binding<Int>) -> some View {
+        HStack(spacing: 12) {
+            Text(name).font(.subheadline.bold()).frame(width: 64, alignment: .leading)
+            Slider(value: Binding(get: { zoom }, set: { engine.setZoom($0, for: position) }), in: 1...CameraEngine.maxZoom)
+                .accessibilityLabel("زوم \(name)")
+            Text(String(format: "%.1f×", zoom)).font(.caption.monospacedDigit()).frame(width: 36)
+            Button { turns.wrappedValue = (turns.wrappedValue + 1) % 4 } label: {
+                Image(systemName: "rotate.right").font(.title3).frame(width: 40, height: 40)
+            }
+            // Separate files store their rotation when recording starts.
+            .disabled(engine.recordingSince != nil && engine.saveMode != .combined)
+            .accessibilityLabel("لف \(name)")
+        }
     }
 
     private func moveInset(in size: CGSize) -> some Gesture {
@@ -97,12 +151,12 @@ struct CameraView: View {
     }
 
     @ViewBuilder private var banner: some View {
-        if let url = engine.unsavedVideo {
+        if !engine.unsavedVideos.isEmpty {
             VStack(spacing: 10) {
-                Text("الفيديو اتسجل بس متحفظش في الصور. احفظه من هنا.")
+                Text("التسجيل تم بس متحفظش في الصور. احفظه من هنا.")
                 HStack(spacing: 20) {
-                    ShareLink("حفظ أو مشاركة", item: url)
-                    Button("إخفاء") { engine.unsavedVideo = nil }
+                    ShareLink("حفظ أو مشاركة", items: engine.unsavedVideos)
+                    Button("إخفاء") { engine.unsavedVideos = [] }
                 }
             }
             .padding(14)
@@ -118,6 +172,11 @@ struct CameraView: View {
     private var controls: some View {
         HStack {
             sideButton("تبديل", "arrow.triangle.2.circlepath") { engine.layout.backIsMain.toggle() }
+            if engine.layout.mode == .pictureInPicture {
+                sideButton("نص ونص", "rectangle.split.1x2") { engine.layout.mode = .split }
+            } else {
+                sideButton("صغيرة", "pip") { engine.layout.mode = .pictureInPicture }
+            }
             Spacer()
             Button { engine.toggleRecording() } label: {
                 ZStack {
@@ -135,25 +194,33 @@ struct CameraView: View {
             .disabled(engine.isSaving)
             .accessibilityLabel(engine.recordingSince == nil ? "ابدأ التسجيل" : "وقف التسجيل")
             Spacer()
-            if engine.layout.mode == .pictureInPicture {
-                sideButton("نص ونص", "rectangle.split.1x2") { engine.layout.mode = .split }
-            } else {
-                sideButton("صغيرة", "pip") { engine.layout.mode = .pictureInPicture }
+            Menu {
+                Picker("حفظ الفيديو", selection: $engine.saveMode) {
+                    ForEach(SaveMode.allCases, id: \.self) { Text("\($0.title): \($0.detail)").tag($0) }
+                }
+            } label: {
+                sideLabel(engine.saveMode.title, "square.and.arrow.down.on.square")
             }
+            .foregroundStyle(.white)
+            .disabled(engine.recordingSince != nil)
+            .accessibilityLabel("حفظ الفيديو: \(engine.saveMode.title)")
+            sideButton("الزوايا", "slider.horizontal.3") { showsAngles.toggle() }
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 12)
     }
 
     private func sideButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.title2).frame(height: 28)
-                Text(title).font(.caption)
-            }
-            .frame(width: 72, height: 60)
-            .contentShape(Rectangle())
-        }
+        Button(action: action) { sideLabel(title, icon) }
         .foregroundStyle(.white)
+    }
+
+    private func sideLabel(_ title: String, _ icon: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.title2).frame(height: 28)
+            Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(width: 60, height: 60)
+        .contentShape(Rectangle())
     }
 
     private func notice(_ title: String, _ text: String) -> some View {

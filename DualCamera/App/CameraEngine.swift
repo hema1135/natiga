@@ -14,8 +14,17 @@ final class CameraEngine: NSObject, ObservableObject {
     @Published private(set) var recordingSince: Date?
     @Published private(set) var isSaving = false
     @Published var message: String?
-    /// A finished video that could not be added to Photos.
-    @Published var unsavedVideo: URL?
+    /// Finished videos that could not be added to Photos.
+    @Published var unsavedVideos: [URL] = []
+    @Published var saveMode = SaveMode(rawValue: UserDefaults.standard.string(forKey: "saveMode") ?? "") ?? .combined {
+        didSet { UserDefaults.standard.set(saveMode.rawValue, forKey: "saveMode") }
+    }
+    @Published private(set) var backZoom: CGFloat = 1
+    @Published private(set) var frontZoom: CGFloat = 1
+    @Published private(set) var usesUltraWide = false
+    @Published private(set) var hasUltraWide = false
+    @Published private(set) var isSwitchingLens = false
+    static let maxZoom: CGFloat = 5
     @Published var layout = SceneLayout() {
         didSet {
             let layout = layout
@@ -31,6 +40,8 @@ final class CameraEngine: NSObject, ObservableObject {
 
     // Session queue only.
     private var session: AVCaptureMultiCamSession?
+    private var backInput: AVCaptureDeviceInput?
+    private var frontInput: AVCaptureDeviceInput?
     private let backOutput = AVCaptureVideoDataOutput()
     private let frontOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
@@ -39,7 +50,11 @@ final class CameraEngine: NSObject, ObservableObject {
     private let compositor = FrameCompositor()
     private var activeLayout = SceneLayout()
     private var latestFront: CVPixelBuffer?
-    private var recorder: MovieRecorder?
+    private var latestBack: CVPixelBuffer?
+    private var combinedRecorder: MovieRecorder?
+    private var backRecorder: MovieRecorder?
+    private var frontRecorder: MovieRecorder?
+    private var recorders: [MovieRecorder] { [combinedRecorder, backRecorder, frontRecorder].compactMap { $0 } }
     private var audioSettings: [String: Any]?
     private var simulatedFeed: DispatchSourceTimer?
 
@@ -77,8 +92,10 @@ final class CameraEngine: NSObject, ObservableObject {
             self.session = session
             observe(session)
             session.startRunning()
+            let ultraWide = Self.canUseUltraWide()
             DispatchQueue.main.async {
                 self.state = .running
+                self.hasUltraWide = ultraWide
                 if !withAudio { self.message = "الميكروفون مقفول، الفيديو هيتسجل من غير صوت." }
             }
         } catch {
@@ -90,29 +107,43 @@ final class CameraEngine: NSObject, ObservableObject {
     private func makeSession(withAudio: Bool) throws -> AVCaptureMultiCamSession {
         let session = AVCaptureMultiCamSession()
         session.beginConfiguration()
-        var cameras: [AVCaptureDeviceInput] = []
         do {
             defer { session.commitConfiguration() }
-            cameras.append(try addCamera(.back, output: backOutput, to: session))
-            cameras.append(try addCamera(.front, output: frontOutput, to: session))
+            backInput = try addCamera(.builtInWideAngleCamera, .back, output: backOutput, to: session)
+            frontInput = try addCamera(.builtInWideAngleCamera, .front, output: frontOutput, to: session)
             if withAudio { addMicrophone(to: session) }
         }
+        try fitFormats(in: session)
+        return session
+    }
 
-        // Two cameras share limited hardware bandwidth: drop to 720p if 1080p doesn't fit.
+    /// Two cameras share limited hardware bandwidth: drop to 720p if 1080p doesn't fit.
+    private func fitFormats(in session: AVCaptureMultiCamSession) throws {
         for width: Int32 in [1920, 1280] {
-            session.beginConfiguration()
-            defer { session.commitConfiguration() }
-            for camera in cameras { try setFormat(of: camera, maxWidth: width) }
-            if session.hardwareCost <= 1 { return session }
+            do {
+                session.beginConfiguration()
+                defer { session.commitConfiguration() }
+                for camera in [backInput, frontInput].compactMap({ $0 }) { try setFormat(of: camera, maxWidth: width) }
+            }
+            if session.hardwareCost <= 1 { return }
         }
         throw SetupError(text: "الجهاز مش قادر يشغل الكاميرتين مع بعض.")
     }
 
-    private func addCamera(_ position: AVCaptureDevice.Position,
+    private static func canUseUltraWide() -> Bool {
+        AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInUltraWideCamera, .builtInWideAngleCamera], mediaType: .video, position: .unspecified
+        ).supportedMultiCamDeviceSets.contains { set in
+            set.contains { $0.position == .back && $0.deviceType == .builtInUltraWideCamera }
+                && set.contains { $0.position == .front && $0.deviceType == .builtInWideAngleCamera }
+        }
+    }
+
+    private func addCamera(_ type: AVCaptureDevice.DeviceType, _ position: AVCaptureDevice.Position,
                            output: AVCaptureVideoDataOutput,
                            to session: AVCaptureMultiCamSession) throws -> AVCaptureDeviceInput {
         let failure = SetupError(text: position == .back ? "الكاميرا الخلفية مش متاحة." : "الكاميرا الأمامية مش متاحة.")
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
+        guard let device = AVCaptureDevice.default(type, for: .video, position: position)
         else { throw failure }
         let input = try AVCaptureDeviceInput(device: device)
         guard session.canAddInput(input) else { throw failure }
@@ -123,12 +154,14 @@ final class CameraEngine: NSObject, ObservableObject {
         ]
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: dataQueue)
-        guard session.canAddOutput(output),
-              let port = input.ports(for: .video,
+        if !session.outputs.contains(output) {
+            guard session.canAddOutput(output) else { throw failure }
+            session.addOutputWithNoConnections(output)
+        }
+        guard let port = input.ports(for: .video,
                                      sourceDeviceType: device.deviceType,
                                      sourceDevicePosition: position).first
         else { throw failure }
-        session.addOutputWithNoConnections(output)
 
         let connection = AVCaptureConnection(inputPorts: [port], output: output)
         guard session.canAddConnection(connection) else { throw failure }
@@ -201,6 +234,61 @@ final class CameraEngine: NSObject, ObservableObject {
         }
     }
 
+    // MARK: Zoom and lens
+
+    func setZoom(_ value: CGFloat, for position: AVCaptureDevice.Position) {
+        let zoom = min(max(value, 1), Self.maxZoom)
+        if position == .back { backZoom = zoom } else { frontZoom = zoom }
+        sessionQueue.async {
+            guard let device = (position == .back ? self.backInput : self.frontInput)?.device,
+                  (try? device.lockForConfiguration()) != nil else { return }
+            device.videoZoomFactor = min(zoom, device.maxAvailableVideoZoomFactor)
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Changing the lens rebuilds the back camera's connection, so it is not offered while recording.
+    func setUltraWide(_ on: Bool) {
+        guard recordingSince == nil, !isSwitchingLens, on != usesUltraWide else { return }
+        isSwitchingLens = true
+        sessionQueue.async {
+            guard let session = self.session else { return }
+            var active = on
+            var failure: String?
+            do {
+                try self.replaceBackCamera(with: on ? .builtInUltraWideCamera : .builtInWideAngleCamera, in: session)
+            } catch {
+                active = false
+                failure = "العدسة الواسعة مش متاحة مع الكاميرا الأمامية."
+                do {
+                    try self.replaceBackCamera(with: .builtInWideAngleCamera, in: session)
+                } catch {
+                    DispatchQueue.main.async { self.state = .failed("الكاميرا الخلفية وقفت. اقفل التطبيق وافتحه تاني.") }
+                }
+            }
+            if !session.isRunning { session.startRunning() }
+            DispatchQueue.main.async {
+                self.isSwitchingLens = false
+                self.usesUltraWide = active
+                // Choosing a capture format resets the zoom on both cameras.
+                self.setZoom(1, for: .back)
+                self.setZoom(self.frontZoom, for: .front)
+                if let failure { self.message = failure }
+            }
+        }
+    }
+
+    private func replaceBackCamera(with type: AVCaptureDevice.DeviceType, in session: AVCaptureMultiCamSession) throws {
+        do {
+            session.beginConfiguration()
+            defer { session.commitConfiguration() }
+            if let backInput { session.removeInput(backInput) }
+            backInput = nil
+            backInput = try addCamera(type, .back, output: backOutput, to: session)
+        }
+        try fitFormats(in: session)
+    }
+
     // MARK: Recording
 
     func toggleRecording() {
@@ -208,21 +296,44 @@ final class CameraEngine: NSObject, ObservableObject {
     }
 
     private func startRecording() {
-        guard state == .running, !isSaving else { return }
+        guard state == .running, !isSaving, !isSwitchingLens else { return }
         recordingSince = Date()
         UIApplication.shared.isIdleTimerDisabled = true
+        let mode = saveMode
+        let layout = layout
         dataQueue.async {
-            let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let url = folder.appendingPathComponent("DualCamera-\(UUID().uuidString).mov")
             do {
-                self.recorder = try MovieRecorder(url: url, size: self.compositor.size, audioSettings: self.audioSettings)
+                try self.makeRecorders(mode: mode, layout: layout)
             } catch {
+                self.combinedRecorder = nil
+                self.backRecorder = nil
+                self.frontRecorder = nil
                 DispatchQueue.main.async {
                     self.recordingSince = nil
                     UIApplication.shared.isIdleTimerDisabled = false
-                    self.message = "التسجيل مبدأش: \(error.localizedDescription)"
+                    self.message = (error as? SetupError)?.text ?? "التسجيل مبدأش: \(error.localizedDescription)"
                 }
             }
+        }
+    }
+
+    private func makeRecorders(mode: SaveMode, layout: SceneLayout) throws {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let id = UUID().uuidString
+        func recorder(_ name: String, _ size: CGSize, turns: Int = 0) throws -> MovieRecorder {
+            try MovieRecorder(url: folder.appendingPathComponent("\(name)-\(id).mov"), size: size,
+                              turns: turns, audioSettings: audioSettings)
+        }
+        func size(_ buffer: CVPixelBuffer) -> CGSize {
+            CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+        }
+        guard let back = latestBack, let front = latestFront else {
+            throw SetupError(text: "الكاميرتين لسه بيجهزوا، جرّب تاني.")
+        }
+        if mode != .separate { combinedRecorder = try recorder("Both", compositor.size) }
+        if mode != .combined {
+            backRecorder = try recorder("Back", size(back), turns: layout.backTurns)
+            frontRecorder = try recorder("Front", size(front), turns: layout.frontTurns)
         }
     }
 
@@ -240,47 +351,69 @@ final class CameraEngine: NSObject, ObservableObject {
         }
         task = UIApplication.shared.beginBackgroundTask(expirationHandler: endTask)
 
-        let done = { (text: String?, unsaved: URL?) in
+        let done = { (text: String?, unsaved: [URL]) in
             DispatchQueue.main.async {
                 self.isSaving = false
                 if let text { self.message = text }
-                self.unsavedVideo = unsaved
+                self.unsavedVideos = unsaved
                 endTask()
             }
         }
         dataQueue.async {
-            guard let recorder = self.recorder else { return done(nil, nil) }
-            self.recorder = nil
-            recorder.finish { result in
-                switch result {
-                case .success(let url): self.saveToPhotos(url, done: done)
-                case .failure(let error): done("الفيديو متسجلش: \(error.localizedDescription)", nil)
+            let finishing = self.recorders
+            self.combinedRecorder = nil
+            self.backRecorder = nil
+            self.frontRecorder = nil
+            guard !finishing.isEmpty else { return done(nil, []) }
+
+            let group = DispatchGroup()
+            var urls: [URL] = []
+            for recorder in finishing {
+                group.enter()
+                recorder.finish { result in
+                    self.dataQueue.async {
+                        if case .success(let url) = result { urls.append(url) }
+                        group.leave()
+                    }
                 }
+            }
+            group.notify(queue: self.dataQueue) {
+                let missing = finishing.count - urls.count
+                guard !urls.isEmpty else { return done("الفيديو متسجلش. اتأكد إن فيه مساحة وجرّب تاني.", []) }
+                self.saveToPhotos(urls, missing: missing, done: done)
             }
         }
     }
 
-    private func saveToPhotos(_ url: URL, done: @escaping (String?, URL?) -> Void) {
+    private func saveToPhotos(_ urls: [URL], missing: Int, done: @escaping (String?, [URL]) -> Void) {
         PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+            for url in urls { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }
         } completionHandler: { saved, _ in
+            let warning = missing > 0 ? "فيه \(missing) فيديو متسجلش." : nil
             if saved {
-                try? FileManager.default.removeItem(at: url)
-                done("الفيديو اتحفظ في الصور ✓", nil)
+                for url in urls { try? FileManager.default.removeItem(at: url) }
+                done(warning ?? (urls.count == 1 ? "الفيديو اتحفظ في الصور ✓" : "الفيديوهات اتحفظت في الصور ✓"), [])
             } else {
-                done(nil, url)
+                done(warning, urls)
             }
         }
     }
 
     // MARK: Frames (data queue)
 
-    private func handleFrame(back: CVPixelBuffer, at time: CMTime) {
-        guard let frame = compositor.compose(back: back, front: latestFront, layout: activeLayout) else { return }
-        show(frame, at: time)
-        guard let recorder else { return }
-        recorder.appendVideo(frame, at: time)
-        if recorder.hasFailed { DispatchQueue.main.async { self.stopRecording() } }
+    private func handleBack(_ back: CVPixelBuffer, at time: CMTime) {
+        latestBack = back
+        if let frame = compositor.compose(back: back, front: latestFront, layout: activeLayout) {
+            show(frame, at: time)
+            combinedRecorder?.appendVideo(frame, at: time)
+        }
+        backRecorder?.appendVideo(back, at: time)
+        if recorders.contains(where: \.hasFailed) { DispatchQueue.main.async { self.stopRecording() } }
+    }
+
+    private func handleFront(_ front: CVPixelBuffer, at time: CMTime) {
+        latestFront = front
+        frontRecorder?.appendVideo(front, at: time)
     }
 
     private func show(_ frame: CVPixelBuffer, at time: CMTime) {
@@ -316,8 +449,9 @@ final class CameraEngine: NSObject, ObservableObject {
         let timer = DispatchSource.makeTimerSource(queue: dataQueue)
         timer.schedule(deadline: .now(), repeating: 1.0 / 30)
         timer.setEventHandler { [weak self] in
-            self?.latestFront = front
-            self?.handleFrame(back: back, at: CMClockGetTime(CMClockGetHostTimeClock()))
+            let now = CMClockGetTime(CMClockGetHostTimeClock())
+            self?.handleFront(front, at: now)
+            self?.handleBack(back, at: now)
         }
         timer.resume()
         simulatedFeed = timer
@@ -329,13 +463,14 @@ final class CameraEngine: NSObject, ObservableObject {
 extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === audioOutput {
-            recorder?.appendAudio(sampleBuffer)
+            recorders.forEach { $0.appendAudio(sampleBuffer) }
         } else if let image = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
             if output === frontOutput {
-                latestFront = image
+                handleFront(image, at: time)
             } else {
                 // The back camera sets the pace; each frame uses the newest front picture.
-                handleFrame(back: image, at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+                handleBack(image, at: time)
             }
         }
     }

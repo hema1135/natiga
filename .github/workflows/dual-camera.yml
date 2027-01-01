@@ -28,10 +28,14 @@ jobs:
           xcrun simctl launch "$SIM" com.hema1135.dualcamera
           sleep 15
           xcrun simctl io "$SIM" screenshot build/screen.png
+          xcrun simctl terminate "$SIM" com.hema1135.dualcamera
+          xcrun simctl launch "$SIM" com.hema1135.dualcamera -showAngles YES
+          sleep 6
+          xcrun simctl io "$SIM" screenshot build/screen-angles.png
       - uses: actions/upload-artifact@v4
         with:
           name: screenshot
-          path: DualCamera/build/screen.png
+          path: DualCamera/build/screen*.png
 
   iphone:
     runs-on: macos-15

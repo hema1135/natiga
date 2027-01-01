@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// Writes composed frames and microphone audio to one movie. Use from a single queue.
+/// Writes one camera's frames (or the composed ones) and microphone audio to one movie. Use from a single queue.
 final class MovieRecorder {
     enum Failure: Error { case empty, writing }
 
@@ -13,7 +13,8 @@ final class MovieRecorder {
 
     var hasFailed: Bool { writer.status == .failed }
 
-    init(url: URL, size: CGSize, audioSettings: [String: Any]?) throws {
+    /// `turns` is stored as playback rotation, so the full picture is kept.
+    init(url: URL, size: CGSize, turns: Int = 0, audioSettings: [String: Any]?) throws {
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         // Periodic fragments keep the file readable if the app is killed mid-recording.
         writer.movieFragmentInterval = CMTime(value: 5, timescale: 1)
@@ -32,6 +33,7 @@ final class MovieRecorder {
             ]
         ])
         video.expectsMediaDataInRealTime = true
+        video.transform = Self.rotation(turns: turns, size: size)
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
         guard writer.canAdd(video) else { throw Failure.writing }
         writer.add(video)
@@ -46,6 +48,15 @@ final class MovieRecorder {
             audio = nil
         }
         guard writer.startWriting() else { throw writer.error ?? Failure.writing }
+    }
+
+    private static func rotation(turns: Int, size: CGSize) -> CGAffineTransform {
+        switch turns % 4 {
+        case 1: return CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: size.height, ty: 0)
+        case 2: return CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: size.width, ty: size.height)
+        case 3: return CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: size.width)
+        default: return .identity
+        }
     }
 
     func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime) {
