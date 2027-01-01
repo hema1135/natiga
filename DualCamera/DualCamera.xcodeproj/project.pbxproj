@@ -1,0 +1,103 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		DC0000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DualCamera.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DC0000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DualCameraTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DC0000000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		DC0000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		DC0000000000000000000005 = {isa = PBXGroup; children = (DC0000000000000000000001, DC0000000000000000000002); name = Products; sourceTree = "<group>"; };
+		DC0000000000000000000006 = {isa = PBXGroup; children = (DC0000000000000000000003, DC0000000000000000000004, DC0000000000000000000005); sourceTree = "<group>"; };
+		DC0000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		DC0000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		DC0000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		DC000000000000000000000A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		DC000000000000000000000B = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		DC000000000000000000000C = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		DC000000000000000000000D = {isa = PBXNativeTarget; buildConfigurationList = DC000000000000000000000E; buildPhases = (DC0000000000000000000007, DC0000000000000000000008, DC0000000000000000000009); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (DC0000000000000000000003); name = DualCamera; productName = DualCamera; productReference = DC0000000000000000000001; productType = "com.apple.product-type.application"; };
+		DC000000000000000000000F = {isa = PBXNativeTarget; buildConfigurationList = DC0000000000000000000010; buildPhases = (DC000000000000000000000A, DC000000000000000000000B, DC000000000000000000000C); buildRules = (); dependencies = (DC0000000000000000000011); fileSystemSynchronizedGroups = (DC0000000000000000000004); name = DualCameraTests; productName = DualCameraTests; productReference = DC0000000000000000000002; productType = "com.apple.product-type.bundle.unit-test"; };
+		DC0000000000000000000012 = {isa = PBXContainerItemProxy; containerPortal = DC0000000000000000000013; proxyType = 1; remoteGlobalIDString = DC000000000000000000000D; remoteInfo = DualCamera; };
+		DC0000000000000000000011 = {isa = PBXTargetDependency; target = DC000000000000000000000D; targetProxy = DC0000000000000000000012; };
+		DC0000000000000000000013 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {DC000000000000000000000F = {TestTargetID = DC000000000000000000000D; }; }; }; buildConfigurationList = DC0000000000000000000014; compatibilityVersion = "Xcode 16.0"; developmentRegion = ar; hasScannedForEncodings = 0; knownRegions = (ar, Base); mainGroup = DC0000000000000000000006; productRefGroup = DC0000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (DC000000000000000000000D, DC000000000000000000000F); };
+		DC0000000000000000000015 = {isa = XCBuildConfiguration; buildSettings = {
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+				CLANG_ENABLE_MODULES = "YES";
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CODE_SIGN_STYLE = "Automatic";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ENABLE_TESTABILITY = "YES";
+				ONLY_ACTIVE_ARCH = "YES";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+			}; name = Debug; };
+		DC0000000000000000000016 = {isa = XCBuildConfiguration; buildSettings = {
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+				CLANG_ENABLE_MODULES = "YES";
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CODE_SIGN_STYLE = "Automatic";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+				VALIDATE_PRODUCT = "YES";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			}; name = Release; };
+		DC0000000000000000000017 = {isa = XCBuildConfiguration; buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hema1135.dualcamera";
+				MARKETING_VERSION = "1.0";
+				CURRENT_PROJECT_VERSION = "1";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				GENERATE_INFOPLIST_FILE = "YES";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				INFOPLIST_KEY_CFBundleDisplayName = "كاميرتين";
+				INFOPLIST_KEY_NSCameraUsageDescription = "لتصوير فيديو بالكاميرا الأمامية والخلفية في نفس الوقت.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "لتسجيل الصوت مع الفيديو.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "لحفظ الفيديوهات في الصور.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
+			}; name = Debug; };
+		DC0000000000000000000018 = {isa = XCBuildConfiguration; buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hema1135.dualcamera";
+				MARKETING_VERSION = "1.0";
+				CURRENT_PROJECT_VERSION = "1";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				GENERATE_INFOPLIST_FILE = "YES";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				INFOPLIST_KEY_CFBundleDisplayName = "كاميرتين";
+				INFOPLIST_KEY_NSCameraUsageDescription = "لتصوير فيديو بالكاميرا الأمامية والخلفية في نفس الوقت.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "لتسجيل الصوت مع الفيديو.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "لحفظ الفيديوهات في الصور.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
+			}; name = Release; };
+		DC0000000000000000000019 = {isa = XCBuildConfiguration; buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hema1135.dualcamera.tests";
+				GENERATE_INFOPLIST_FILE = "YES";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DualCamera.app/DualCamera";
+			}; name = Debug; };
+		DC000000000000000000001A = {isa = XCBuildConfiguration; buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hema1135.dualcamera.tests";
+				GENERATE_INFOPLIST_FILE = "YES";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DualCamera.app/DualCamera";
+			}; name = Release; };
+		DC0000000000000000000014 = {isa = XCConfigurationList; buildConfigurations = (DC0000000000000000000015, DC0000000000000000000016); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		DC000000000000000000000E = {isa = XCConfigurationList; buildConfigurations = (DC0000000000000000000017, DC0000000000000000000018); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		DC0000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (DC0000000000000000000019, DC000000000000000000001A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = DC0000000000000000000013;
+}

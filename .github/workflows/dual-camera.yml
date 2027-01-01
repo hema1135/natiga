@@ -1,0 +1,45 @@
+name: DualCamera
+on:
+  push:
+    paths: ['DualCamera/**', '.github/workflows/dual-camera.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: DualCamera
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test on simulator
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          ID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          echo "SIM=$ID" >> "$GITHUB_ENV"
+          xcodebuild test -project DualCamera.xcodeproj -scheme DualCamera -destination "id=$ID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+      - name: Screenshot
+        run: |
+          xcrun simctl bootstatus "$SIM" -b
+          xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/DualCamera.app
+          xcrun simctl launch "$SIM" com.hema1135.dualcamera
+          sleep 15
+          xcrun simctl io "$SIM" screenshot build/screen.png
+      - name: Build for iPhone
+        run: |
+          xcodebuild build -project DualCamera.xcodeproj -scheme DualCamera -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          mkdir -p build/Payload
+          cp -R build/Build/Products/Release-iphoneos/DualCamera.app build/Payload/
+          cd build && zip -qry DualCamera.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DualCamera-ipa
+          path: DualCamera/build/DualCamera.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: DualCamera/build/screen.png
